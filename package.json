@@ -1,6 +1,6 @@
 {
 	"name": "carmo-woo-fees",
-	"version": "1.0.25",
+	"version": "1.0.29",
 	"description": "",
 	"main": "index.js",
 	"scripts": {
@@ -10,11 +10,12 @@
 		"updateGIT": "node scripts/update-git.js",
 		"symlink": "node scripts/create-symlink.js",
 		"package": "node scripts/create-zip.js",
-		"zip": "npm run package"
+		"zip": "npm run package",
+		"plugin-zip": "wp-scripts plugin-zip"
 	},
 	"keywords": [],
-	"author": "",
-	"license": "ISC",
+	"author": "carmopereira",
+	"license": "GPL-2.0-or-later",
 	"type": "commonjs",
 	"devDependencies": {
 		"@wordpress/scripts": "^31.3.0"

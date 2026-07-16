@@ -1,10 +1,17 @@
 <?php
 /**
- * Plugin Name: carmo-woo-fees
- * Description: Traditional WordPress plugin with wp-scripts support.
+ * Plugin Name: Carmo Woo Fees
+ * Plugin URI: https://github.com/carmopereira/carmo-woo-fees
+ * Description: Adds configurable percentage and standard fees to WooCommerce cart/checkout based on shipping method, role and country.
+ * Version:           1.0.29
+ * Requires at least: 6.0
+ * Requires PHP: 8.0
  * Author: carmopereira
- * Version:           1.0.25
+ * Author URI: https://github.com/carmopereira
+ * License: GPL v2 or later
+ * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain: carmo-woo-fees
+ * Requires Plugins: woocommerce
  */
 
 declare(strict_types=1);
@@ -13,7 +20,9 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-// Check if WooCommerce plugin is active
+// Check if WooCommerce plugin is active.
+// "active_plugins" is a WordPress core filter, not a custom hook, so it is exempt from the plugin prefix requirement.
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
 if (!in_array('woocommerce/woocommerce.php', apply_filters('active_plugins', get_option('active_plugins')))) {
     add_action('admin_notices', function() {
         echo '<div class="notice notice-error"><p>';
@@ -207,8 +216,10 @@ final class Carmo_Woo_Fees {
      * Only enabled when URL contains ?debug=1
      */
     public static function add_console_debug(): void {
-        // Only enable debug mode when explicitly requested via URL parameter
-        if (!isset($_GET['debug']) || $_GET['debug'] !== '1') {
+        // Only enable debug mode when explicitly requested via URL parameter.
+        // Read-only, non-destructive toggle (no state change), so nonce verification does not apply.
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        if (!isset($_GET['debug']) || sanitize_text_field(wp_unslash($_GET['debug'])) !== '1') {
             return;
         }
 
@@ -229,7 +240,7 @@ final class Carmo_Woo_Fees {
 
                 // Make AJAX call to get server-side debug info
                 jQuery.ajax({
-                    url: '<?php echo admin_url('admin-ajax.php'); ?>',
+                    url: '<?php echo esc_url(admin_url('admin-ajax.php')); ?>',
                     type: 'POST',
                     data: {
                         action: 'carmo_woo_fees_debug'
@@ -285,8 +296,8 @@ final class Carmo_Woo_Fees {
         $method_id = $shipping_method['id'] ?? null;
         $logger->info("=== Flexible Shipping Method Rate ID Hook ===", $log_context);
         $logger->info("Rate ID: $rate_id", $log_context);
-        $logger->info("Method ID: " . var_export($method_id, true), $log_context);
-        $logger->info("Full shipping_method array: " . print_r($shipping_method, true), $log_context);
+        $logger->info("Method ID: " . wp_json_encode($method_id), $log_context);
+        $logger->info("Full shipping_method array: " . wp_json_encode($shipping_method), $log_context);
 
         // Check if this is the target method
         if ($method_id == $target_method_id) {
@@ -350,7 +361,7 @@ final class Carmo_Woo_Fees {
 
         // Only apply fees if target Flexible Shipping method is selected
         $chosen_methods = WC()->session->get('chosen_shipping_methods');
-        $logger->info("DEBUG: Chosen shipping methods: " . print_r($chosen_methods, true), $log_context);
+        $logger->info("DEBUG: Chosen shipping methods: " . wp_json_encode($chosen_methods), $log_context);
 
         if (empty($chosen_methods) || !is_array($chosen_methods)) {
             $logger->info('Fees not applied - no shipping method chosen', $log_context);
@@ -365,7 +376,7 @@ final class Carmo_Woo_Fees {
         $logger->info("DEBUG: Session key: '$session_key'", $log_context);
 
         $method_rate_id = get_transient('carmo_woo_fees_method_' . $target_method_id . '_rate_id_' . $session_key);
-        $logger->info("DEBUG: Stored method $target_method_id rate ID: " . var_export($method_rate_id, true), $log_context);
+        $logger->info("DEBUG: Stored method $target_method_id rate ID: " . wp_json_encode($method_rate_id), $log_context);
 
         // Check if target method is selected
         $is_target_method = false;

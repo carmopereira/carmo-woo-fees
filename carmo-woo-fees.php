@@ -7,7 +7,7 @@
  * Requires at least: 6.9
  * Requires PHP:      8.2
  * Requires Plugins:  woocommerce
- * Author:            João Carmo Pereira
+ * Author:            carmopereira
  * Author URI:        https://profiles.wordpress.org/carmopereira/
  * License:           GPLv2 or later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html

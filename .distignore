@@ -1,0 +1,3 @@
+# Files left out of the WordPress.org build.
+# Plugins on WordPress.org must update from the directory only.
+includes/class-github-updater.php

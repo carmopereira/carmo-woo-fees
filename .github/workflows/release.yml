@@ -1,0 +1,61 @@
+name: Release
+
+# Push a tag like v1.0.33 to build the plugin and publish a GitHub release
+# with the zip attached. Sites running the GitHub build pick it up as a
+# normal plugin update.
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Check the tag matches Version, Stable tag and Changelog
+        run: |
+          version="${TAG#v}"
+          php_version=$(sed -n 's/^ \* Version: *//p' carmo-woo-fees.php | tr -d '[:space:]')
+          stable_tag=$(sed -n 's/^Stable tag: *//p' readme.txt | tr -d '[:space:]')
+          changelog=$(awk '/^== Changelog ==/{f=1; next} f && /^= /{gsub(/[= ]/, ""); print; exit}' readme.txt)
+          echo "tag=$version php=$php_version readme=$stable_tag changelog=$changelog"
+          if [ "$version" != "$php_version" ] || [ "$version" != "$stable_tag" ] || [ "$version" != "$changelog" ]; then
+            echo "::error::Tag $TAG does not match Version ($php_version), Stable tag ($stable_tag) and top Changelog entry ($changelog)."
+            exit 1
+          fi
+
+      - run: npm ci
+
+      - name: Zip
+        run: npx wp-scripts plugin-zip
+
+      - name: Release notes from the changelog
+        run: |
+          awk -v v="${TAG#v}" '
+            $0 == "= " v " =" { f = 1; next }
+            f && /^(= |== )/ { exit }
+            f { print }
+          ' readme.txt | sed '/^$/d' > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
+      - name: Create GitHub release
+        run: |
+          gh release create "$TAG" carmo-woo-fees.zip \
+            --title "$TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            --verify-tag

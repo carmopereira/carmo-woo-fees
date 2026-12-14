@@ -3,7 +3,7 @@
  * Plugin Name:       Carmo Woo Fees
  * Plugin URI:        https://github.com/carmopereira/carmo-woo-fees
  * Description:       Adds configurable percentage and standard fees to WooCommerce cart/checkout based on shipping method, role and country.
- * Version:           1.0.32
+ * Version:           1.0.33
  * Requires at least: 6.9
  * Requires PHP:      8.2
  * Requires Plugins:  woocommerce
@@ -19,6 +19,14 @@ declare(strict_types=1);
 
 if (!defined('ABSPATH')) {
     exit;
+}
+
+// Updates from GitHub releases. The WordPress.org build leaves this file out
+// (.distignore, npm run plugin-zip:wporg), so that copy updates from the directory.
+// Runs before the WooCommerce check so updates keep working without it.
+if (file_exists(__DIR__ . '/includes/class-github-updater.php')) {
+    require_once __DIR__ . '/includes/class-github-updater.php';
+    (new CarmoWooFees\GitHub_Updater(__FILE__, 'carmopereira/carmo-woo-fees'))->register();
 }
 
 // Check if WooCommerce plugin is active.

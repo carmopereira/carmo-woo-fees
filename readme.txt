@@ -4,7 +4,7 @@ Donate link: https://ko-fi.com/carmopereira
 Tags: woocommerce, fees, checkout, cart, shipping
 Requires at least: 6.9
 Tested up to: 7.2
-Stable tag: 1.0.32
+Stable tag: 1.0.33
 Requires PHP: 8.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -31,6 +31,10 @@ Requires WooCommerce to be installed and active.
 No, WooCommerce must be installed and active. An admin notice is shown if it is not.
 
 == Changelog ==
+
+= 1.0.33 =
+* Updates now show up on the Plugins screen.
+* Requires WordPress 6.9 and PHP 8.2.
 
 = 1.0.32 =
 * Debug console (?debug=1) now works with the block checkout, refreshes when the shipping method changes, and shows the full fee calculation plus the fees left in the cart after all plugins run.

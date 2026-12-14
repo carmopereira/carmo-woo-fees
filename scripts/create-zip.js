@@ -2,13 +2,9 @@ const { execSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
-// Get version from package.json
-const packageJson = require('../package.json');
-const version = packageJson.version;
-
 // Define paths
 const rootDir = path.resolve(__dirname, '..');
-const zipName = `carmo-woo-fees-v${version}.zip`;
+const zipName = 'carmo-woo-fees.zip';
 const zipPath = path.join(rootDir, zipName);
 
 console.log('🏗️  Building plugin...');
@@ -30,19 +26,10 @@ if (fs.existsSync(zipPath)) {
     console.log('🗑️  Removed old zip file');
 }
 
-// Files and folders to include in the zip
-const includeItems = [
-    'carmo-woo-fees.php',
-    'build',
-    'languages',
-];
-
-// Create zip command
-// Using -r for recursive, -q for quiet
-const zipCommand = `cd "${rootDir}" && zip -r "${zipName}" ${includeItems.join(' ')} -x "*.DS_Store" "*__MACOSX*"`;
-
+// wp-scripts puts the files listed in package.json inside a "carmo-woo-fees" folder,
+// so WordPress (and the GitHub updater) always find the plugin in the same place.
 try {
-    execSync(zipCommand, { stdio: 'pipe' });
+    execSync('npm run plugin-zip', { stdio: 'pipe', cwd: rootDir });
     console.log(`✅ Zip file created: ${zipName}`);
 
     // Get file size

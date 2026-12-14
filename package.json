@@ -1,8 +1,14 @@
 {
 	"name": "carmo-woo-fees",
-	"version": "1.0.32",
+	"version": "1.0.33",
 	"description": "",
 	"main": "index.js",
+	"files": [
+		"includes/**",
+		"languages/**",
+		"carmo-woo-fees.php",
+		"readme.txt"
+	],
 	"scripts": {
 		"start": "wp-scripts start",
 		"build": "wp-scripts build",
@@ -11,7 +17,8 @@
 		"symlink": "node scripts/create-symlink.js",
 		"package": "node scripts/create-zip.js",
 		"zip": "npm run package",
-		"plugin-zip": "wp-scripts plugin-zip"
+		"plugin-zip": "wp-scripts plugin-zip",
+		"plugin-zip:wporg": "wp-scripts plugin-zip && zip -dq carmo-woo-fees.zip carmo-woo-fees/includes/class-github-updater.php && mv carmo-woo-fees.zip carmo-woo-fees-wporg.zip"
 	},
 	"keywords": [],
 	"author": "carmopereira",

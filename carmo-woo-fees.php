@@ -8,7 +8,7 @@
  * Requires PHP:      8.2
  * Requires Plugins:  woocommerce
  * Author:            carmopereira
- * Author URI:        https://profiles.wordpress.org/carmopereira/
+ * Author URI:        https://carmo.pt
  * License:           GPLv2 or later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain:       carmo-woo-fees

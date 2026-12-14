@@ -1,10 +1,11 @@
 === Carmo Woo Fees ===
 Contributors: carmopereira
+Donate link: https://ko-fi.com/carmopereira
 Tags: woocommerce, fees, checkout, cart, shipping
-Requires at least: 6.0
-Tested up to: 7.0
-Requires PHP: 8.0
-Stable tag: 1.0.29
+Requires at least: 6.9
+Tested up to: 7.2
+Stable tag: 1.0.32
+Requires PHP: 8.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -31,6 +32,16 @@ No, WooCommerce must be installed and active. An admin notice is shown if it is 
 
 == Changelog ==
 
+= 1.0.32 =
+* Debug console (?debug=1) now works with the block checkout, refreshes when the shipping method changes, and shows the full fee calculation plus the fees left in the cart after all plugins run.
+
+= 1.0.31 =
+* The Flexible Shipping Method IDs setting now accepts several IDs separated by commas (e.g. 57, 65). Fees apply when any of them is chosen.
+
+= 1.0.30 =
+* Fix: only one of the two fees showing at checkout. Fees now use fixed IDs instead of IDs derived from their names, which could collide and silently drop a fee.
+* Log a warning when a fee is skipped or rejected by WooCommerce.
+
 = 1.0.25 =
 * Add WooCommerce settings page for configurable fees (shipping method, names, amounts).
 * Add Flexible Shipping method targeting with rate ID tracking.
@@ -43,5 +54,5 @@ No, WooCommerce must be installed and active. An admin notice is shown if it is 
 
 == Upgrade Notice ==
 
-= 1.0.25 =
-Latest stable release.
+= 1.0.31 =
+Fees can now apply to several shipping methods. Check the method IDs under WooCommerce > Settings > Carmo Fees.

@@ -1,17 +1,18 @@
 <?php
 /**
- * Plugin Name: Carmo Woo Fees
- * Plugin URI: https://github.com/carmopereira/carmo-woo-fees
- * Description: Adds configurable percentage and standard fees to WooCommerce cart/checkout based on shipping method, role and country.
- * Version:           1.0.29
- * Requires at least: 6.0
- * Requires PHP: 8.0
- * Author: carmopereira
- * Author URI: https://github.com/carmopereira
- * License: GPL v2 or later
- * License URI: https://www.gnu.org/licenses/gpl-2.0.html
- * Text Domain: carmo-woo-fees
- * Requires Plugins: woocommerce
+ * Plugin Name:       Carmo Woo Fees
+ * Plugin URI:        https://github.com/carmopereira/carmo-woo-fees
+ * Description:       Adds configurable percentage and standard fees to WooCommerce cart/checkout based on shipping method, role and country.
+ * Version:           1.0.32
+ * Requires at least: 6.9
+ * Requires PHP:      8.2
+ * Requires Plugins:  woocommerce
+ * Author:            João Carmo Pereira
+ * Author URI:        https://profiles.wordpress.org/carmopereira/
+ * License:           GPLv2 or later
+ * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
+ * Text Domain:       carmo-woo-fees
+ * Domain Path:       /languages
  */
 
 declare(strict_types=1);
@@ -33,9 +34,15 @@ if (!in_array('woocommerce/woocommerce.php', apply_filters('active_plugins', get
 }
 
 final class Carmo_Woo_Fees {
+    /** @var string[] Messages from the current fee calculation */
+    private static array $trace = [];
+
     public static function init(): void {
         // Simple hook to add fees to cart
         add_action('woocommerce_cart_calculate_fees', [self::class, 'add_fees']);
+
+        // Record which fees survive all other plugins (debug)
+        add_action('woocommerce_after_calculate_totals', [self::class, 'trace_final_fees'], PHP_INT_MAX);
 
         // Track when Flexible Shipping method 56 is calculated
         add_filter('flexible_shipping_method_rate_id', [self::class, 'track_method_56_rate_id'], 10, 2);
@@ -58,6 +65,48 @@ final class Carmo_Woo_Fees {
      */
     private static function get_setting(string $key, mixed $default): mixed {
         return get_option('carmo_woo_fees_' . $key, $default);
+    }
+
+    /**
+     * Get the target Flexible Shipping method IDs (comma-separated setting)
+     *
+     * @return int[]
+     */
+    private static function get_target_method_ids(): array {
+        $raw = (string) self::get_setting('shipping_method_id', '56');
+        $ids = array_map('intval', preg_split('/[\s,;]+/', $raw, -1, PREG_SPLIT_NO_EMPTY) ?: []);
+
+        return array_values(array_unique(array_filter($ids, static fn(int $id): bool => $id > 0)));
+    }
+
+    /**
+     * Check whether a chosen rate ID belongs to one of the target methods
+     *
+     * @param int[] $target_ids
+     * @return string|null How it matched, or null if it did not
+     */
+    private static function match_target_method(string $chosen_method, array $target_ids, string $session_key): ?string {
+        foreach ($target_ids as $target_id) {
+            // Method 1: Check against stored rate ID (from hook)
+            $stored_rate_id = get_transient('carmo_woo_fees_method_' . $target_id . '_rate_id_' . $session_key);
+            if (!empty($stored_rate_id) && $chosen_method === $stored_rate_id) {
+                return "stored rate ID (method $target_id)";
+            }
+
+            // Method 2: Rate ID ends with :ID (flexible_shipping_single:56)
+            if (preg_match('/:' . $target_id . '$/', $chosen_method)) {
+                return "rate ID pattern (ends with :$target_id)";
+            }
+
+            // Method 3: flexible_shipping rate ID containing the numeric ID
+            if (strpos($chosen_method, 'flexible_shipping') !== false
+                && preg_match_all('/\d+/', $chosen_method, $matches)
+                && in_array((string) $target_id, $matches[0], true)) {
+                return "numeric ID $target_id in rate string";
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -94,15 +143,11 @@ final class Carmo_Woo_Fees {
                 'id'    => 'carmo_woo_fees_section'
             ],
             [
-                'title'    => __('Flexible Shipping Method ID', 'carmo-woo-fees'),
-                'desc'     => __('Enter the internal ID of the Flexible Shipping method (e.g., 56)', 'carmo-woo-fees'),
+                'title'    => __('Flexible Shipping Method IDs', 'carmo-woo-fees'),
+                'desc'     => __('Internal IDs of the Flexible Shipping methods, separated by commas (e.g., 57, 65)', 'carmo-woo-fees'),
                 'id'       => 'carmo_woo_fees_shipping_method_id',
-                'type'     => 'number',
+                'type'     => 'text',
                 'default'  => '56',
-                'custom_attributes' => [
-                    'min'  => '1',
-                    'step' => '1',
-                ],
             ],
             [
                 'title' => __('Percentage Fee', 'carmo-woo-fees'),
@@ -164,50 +209,29 @@ final class Carmo_Woo_Fees {
      */
     public static function ajax_debug_info(): void {
         $session_key = WC()->session ? WC()->session->get_customer_id() : 'guest';
-        $shipping_method_id = (int) self::get_setting('shipping_method_id', 56);
-        $method_rate_id = get_transient('carmo_woo_fees_method_' . $shipping_method_id . '_rate_id_' . $session_key);
+        $target_method_ids = self::get_target_method_ids();
         $chosen_methods = WC()->session ? WC()->session->get('chosen_shipping_methods') : [];
 
         $match_status = 'N/A';
         $match_method = '';
 
         if (!empty($chosen_methods) && is_array($chosen_methods)) {
-            $chosen = $chosen_methods[0];
-
-            // Check method 1: Stored rate ID
-            if (!empty($method_rate_id) && $chosen === $method_rate_id) {
-                $match_status = '✅ MATCH (via stored rate ID)';
-                $match_method = 'Stored Rate ID';
-            }
-            // Check method 2: Rate ID pattern (ends with :ID)
-            elseif (preg_match('/:' . $shipping_method_id . '$/', $chosen)) {
-                $match_status = '✅ MATCH (via :' . $shipping_method_id . ' pattern)';
-                $match_method = 'Rate ID Pattern';
-            }
-            // Check method 3: Numeric ID in string
-            elseif (strpos($chosen, 'flexible_shipping') !== false) {
-                if (preg_match_all('/\d+/', $chosen, $matches)) {
-                    if (in_array((string)$shipping_method_id, $matches[0], true)) {
-                        $match_status = '✅ MATCH (via numeric ID)';
-                        $match_method = 'Numeric ID in String';
-                    } else {
-                        $match_status = '❌ No match';
-                    }
-                } else {
-                    $match_status = '❌ No match';
-                }
+            $match = self::match_target_method((string) $chosen_methods[0], $target_method_ids, (string) $session_key);
+            if ($match !== null) {
+                $match_status = '✅ MATCH';
+                $match_method = $match;
             } else {
-                $match_status = '❌ No match - not a Flexible Shipping method';
+                $match_status = '❌ No match';
             }
         }
 
         wp_send_json_success([
             'session_key' => $session_key,
-            'method_rate_id' => $method_rate_id,
             'chosen_methods' => $chosen_methods,
-            'target_method_id' => $shipping_method_id,
+            'target_method_id' => implode(', ', $target_method_ids),
             'match_status' => $match_status,
             'match_method' => $match_method,
+            'last_calculation' => WC()->session ? (array) WC()->session->get('carmo_woo_fees_debug') : [],
         ]);
     }
 
@@ -229,50 +253,75 @@ final class Carmo_Woo_Fees {
         ?>
         <script>
         (function() {
-            function logCarmoDebug() {
-                console.log('=== Carmo Woo Fees Debug (Updated) ===');
-                console.log('Timestamp:', new Date().toLocaleTimeString());
+            const ajaxUrl = '<?php echo esc_url(admin_url('admin-ajax.php')); ?>';
 
-                // Get current shipping method selection from DOM
-                const shippingInputs = document.querySelectorAll('input[name^="shipping_method"]');
-                const selectedMethod = Array.from(shippingInputs).find(input => input.checked);
-                console.log('Selected Shipping Method (DOM):', selectedMethod ? selectedMethod.value : 'none');
+            function getBlockCart() {
+                if (!window.wp || !wp.data || !wp.data.select('wc/store/cart')) {
+                    return null;
+                }
+                return wp.data.select('wc/store/cart').getCartData();
+            }
 
-                // Make AJAX call to get server-side debug info
-                jQuery.ajax({
-                    url: '<?php echo esc_url(admin_url('admin-ajax.php')); ?>',
-                    type: 'POST',
-                    data: {
-                        action: 'carmo_woo_fees_debug'
-                    },
-                    success: function(response) {
-                        if (response.success) {
-                            console.log('Session Key:', response.data.session_key);
-                            console.log('Stored Method 56 Rate ID:', response.data.method_56_rate_id);
-                            console.log('Chosen Shipping Methods (Server):', response.data.chosen_methods);
-                            console.log('Target Method ID:', response.data.target_method_id);
-                            console.log('Match Status:', response.data.match_status);
-                            if (response.data.match_method) {
-                                console.log('Match Method:', response.data.match_method);
-                            }
+            function logCarmoDebug(reason) {
+                const body = new URLSearchParams({ action: 'carmo_woo_fees_debug' });
+
+                fetch(ajaxUrl, { method: 'POST', credentials: 'same-origin', body: body })
+                    .then(function(r) { return r.json(); })
+                    .then(function(response) {
+                        if (!response || !response.success) {
+                            console.warn('Carmo Woo Fees debug: unexpected response', response);
+                            return;
                         }
-                    }
-                });
+                        const d = response.data;
+                        console.groupCollapsed('=== Carmo Woo Fees Debug === ' + new Date().toLocaleTimeString() + (reason ? ' (' + reason + ')' : ''));
+                        console.log('Session Key:', d.session_key);
+                        console.log('Chosen Shipping Methods (Server):', d.chosen_methods);
+                        console.log('Target Method IDs:', d.target_method_id);
+                        console.log('Match Status:', d.match_status, d.match_method || '');
+                        const blockCart = getBlockCart();
+                        if (blockCart) {
+                            console.log('Fees shown in checkout:', (blockCart.fees || []).length
+                                ? blockCart.fees.map(function(f) { return f.key + ' | ' + f.name + ' | ' + f.totals.total; })
+                                : 'none');
+                        }
+                        console.log('Last fee calculation:');
+                        d.last_calculation.forEach(function(line) { console.log('  ' + line); });
+                        console.groupEnd();
+                    })
+                    .catch(function(err) { console.warn('Carmo Woo Fees debug failed:', err); });
             }
 
             // Log on page load
-            logCarmoDebug();
+            logCarmoDebug('page load');
 
-            // Log when checkout updates (shipping method changed)
-            jQuery(document.body).on('updated_checkout', function() {
-                console.log('🔄 Checkout updated - refreshing debug info...');
-                setTimeout(logCarmoDebug, 500); // Small delay to let WooCommerce update session
-            });
+            // Classic cart/checkout: refresh after WooCommerce updates
+            if (window.jQuery) {
+                jQuery(document.body).on('updated_checkout updated_cart_totals', function(e) {
+                    setTimeout(function() { logCarmoDebug(e.type); }, 500);
+                });
+            }
 
-            // Log when cart updates
-            jQuery(document.body).on('updated_cart_totals', function() {
-                console.log('🔄 Cart updated - refreshing debug info...');
-                setTimeout(logCarmoDebug, 500);
+            // Block cart/checkout: refresh when shipping rates or fees change.
+            // The cart store is registered by scripts that may load after this one.
+            window.addEventListener('load', function() {
+                if (!getBlockCart()) {
+                    return;
+                }
+                let lastKey = '';
+                let timer = null;
+                wp.data.subscribe(function() {
+                    const cart = getBlockCart();
+                    const selected = (cart.shippingRates || []).map(function(p) {
+                        return (p.shipping_rates || []).filter(function(r) { return r.selected; }).map(function(r) { return r.rate_id; }).join(',');
+                    }).join('|');
+                    const key = selected + '#' + (cart.fees || []).map(function(f) { return f.key + ':' + f.totals.total; }).join(',')
+                        + '#' + (cart.shippingAddress ? cart.shippingAddress.country : '');
+                    if (key !== lastKey) {
+                        lastKey = key;
+                        clearTimeout(timer);
+                        timer = setTimeout(function() { logCarmoDebug('cart changed: ' + selected); }, 500);
+                    }
+                });
             });
         })();
         </script>
@@ -290,7 +339,7 @@ final class Carmo_Woo_Fees {
         $logger = wc_get_logger();
         $log_context = ['source' => 'carmo-woo-fees'];
 
-        $target_method_id = (int) self::get_setting('shipping_method_id', 56);
+        $target_method_ids = self::get_target_method_ids();
 
         // DEBUG: Log all method data
         $method_id = $shipping_method['id'] ?? null;
@@ -300,14 +349,16 @@ final class Carmo_Woo_Fees {
         $logger->info("Full shipping_method array: " . wp_json_encode($shipping_method), $log_context);
 
         // Check if this is the target method
-        if ($method_id == $target_method_id) {
+        if (in_array((int) $method_id, $target_method_ids, true)) {
+            $target_method_id = (int) $method_id;
+
             // Store the rate ID in a transient for this session
             $session_key = WC()->session ? WC()->session->get_customer_id() : 'guest';
             set_transient('carmo_woo_fees_method_' . $target_method_id . '_rate_id_' . $session_key, $rate_id, HOUR_IN_SECONDS);
 
             $logger->info("✓✓✓ MATCHED! Tracked method $target_method_id with rate ID: $rate_id (session: $session_key)", $log_context);
         } else {
-            $logger->info("Method ID '$method_id' does not match target $target_method_id", $log_context);
+            $logger->info("Method ID '$method_id' does not match targets " . implode(', ', $target_method_ids), $log_context);
         }
 
         return $rate_id;
@@ -317,26 +368,65 @@ final class Carmo_Woo_Fees {
      * Add fees to cart - only for customers and guests
      */
     public static function add_fees(\WC_Cart $cart): void {
-        $logger = wc_get_logger();
-        $log_context = ['source' => 'carmo-woo-fees'];
+        self::$trace = [];
 
-        $logger->info('=== add_fees CALLED ===', $log_context);
+        try {
+            self::apply_fees($cart);
+        } finally {
+            // Keep the last decision so the ?debug=1 console can show it
+            if (WC()->session) {
+                WC()->session->set('carmo_woo_fees_debug', self::$trace);
+            }
+        }
+    }
+
+    /**
+     * Record the fees left in the cart after every plugin has run
+     *
+     * If a fee was added by add_fees() but is missing here, another plugin removed it.
+     */
+    public static function trace_final_fees(\WC_Cart $cart): void {
+        $fees = [];
+        foreach ($cart->get_fees() as $fee) {
+            $fees[] = $fee->id . ' (' . $fee->name . ': ' . $fee->total . ')';
+        }
+
+        self::trace('Fees in cart after all calculations: ' . ($fees ? implode('; ', $fees) : 'none'));
+
+        if (WC()->session) {
+            WC()->session->set('carmo_woo_fees_debug', self::$trace);
+        }
+    }
+
+    /**
+     * Log a message and keep it in the trace of the current fee calculation
+     */
+    private static function trace(string $message, string $level = 'info'): void {
+        wc_get_logger()->log($level, $message, ['source' => 'carmo-woo-fees']);
+        self::$trace[] = ($level === 'info' ? '' : strtoupper($level) . ': ') . $message;
+    }
+
+    /**
+     * Check the conditions and add the fees
+     */
+    private static function apply_fees(\WC_Cart $cart): void {
+        self::trace('=== add_fees CALLED ===');
 
         // Only apply fees to guests and customers
         if (is_user_logged_in()) {
             $user = wp_get_current_user();
             if (empty($user->roles) || !in_array('customer', $user->roles, true)) {
-                $logger->info('Fees not applied - user is not a customer', $log_context);
+                self::trace('Fees not applied - user is not a customer (roles: ' . implode(', ', $user->roles) . ')');
                 return;
             }
         }
 
-        $logger->info('✓ User is guest or customer', $log_context);
+        self::trace('✓ User is guest or customer');
 
         // Only apply fees if shipping country is US
         $customer = WC()->customer;
         if (!$customer instanceof \WC_Customer) {
-            $logger->info('Fees not applied - customer object not available', $log_context);
+            self::trace('Fees not applied - customer object not available');
             return;
         }
 
@@ -346,89 +436,90 @@ final class Carmo_Woo_Fees {
         }
 
         if (strtoupper($shipping_country) !== 'US') {
-            $logger->info("Fees not applied - shipping country is '$shipping_country', not US", $log_context);
+            self::trace("Fees not applied - shipping country is '$shipping_country', not US");
             return;
         }
 
-        $logger->info('✓ Shipping country is US', $log_context);
+        self::trace('✓ Shipping country is US');
 
         // Get settings
-        $target_method_id = (int) self::get_setting('shipping_method_id', 56);
+        $target_method_ids = self::get_target_method_ids();
+        $target_list = implode(', ', $target_method_ids);
         $percentage_name = self::get_setting('percentage_name', __('Fee', 'carmo-woo-fees'));
         $percentage_rate = (float) self::get_setting('percentage_rate', 15) / 100;
         $standard_name = self::get_setting('standard_name', __('Standard Fee', 'carmo-woo-fees'));
         $standard_amount = (float) self::get_setting('standard_amount', 54.69);
+        self::trace("Settings: methods=[$target_list], percentage='$percentage_name' " . ($percentage_rate * 100) . "%, standard='$standard_name' $standard_amount");
 
         // Only apply fees if target Flexible Shipping method is selected
         $chosen_methods = WC()->session->get('chosen_shipping_methods');
-        $logger->info("DEBUG: Chosen shipping methods: " . wp_json_encode($chosen_methods), $log_context);
+        self::trace("DEBUG: Chosen shipping methods: " . wp_json_encode($chosen_methods));
 
         if (empty($chosen_methods) || !is_array($chosen_methods)) {
-            $logger->info('Fees not applied - no shipping method chosen', $log_context);
+            self::trace('Fees not applied - no shipping method chosen');
             return;
         }
 
         $chosen_method = $chosen_methods[0]; // First shipping method
-        $logger->info("DEBUG: Selected method: '$chosen_method'", $log_context);
+        self::trace("DEBUG: Selected method: '$chosen_method'");
 
-        // Get the stored rate ID for target method
+        // Session key used for the stored rate IDs
         $session_key = WC()->session->get_customer_id();
-        $logger->info("DEBUG: Session key: '$session_key'", $log_context);
+        self::trace("DEBUG: Session key: '$session_key'");
 
-        $method_rate_id = get_transient('carmo_woo_fees_method_' . $target_method_id . '_rate_id_' . $session_key);
-        $logger->info("DEBUG: Stored method $target_method_id rate ID: " . wp_json_encode($method_rate_id), $log_context);
+        // Check if one of the target methods is selected
+        $match = self::match_target_method((string) $chosen_method, $target_method_ids, (string) $session_key);
 
-        // Check if target method is selected
-        $is_target_method = false;
-
-        // Method 1: Check against stored rate ID (from hook)
-        if (!empty($method_rate_id) && $chosen_method === $method_rate_id) {
-            $is_target_method = true;
-            $logger->info("✓ Matched via stored rate ID", $log_context);
-        }
-
-        // Method 2: Fallback - check if rate ID contains :ID (flexible_shipping_single:56)
-        if (!$is_target_method && preg_match('/:' . $target_method_id . '$/', $chosen_method)) {
-            $is_target_method = true;
-            $logger->info("✓ Matched via rate ID pattern (ends with :$target_method_id)", $log_context);
-        }
-
-        // Method 3: Additional fallback - check flexible_shipping with target method ID
-        if (!$is_target_method && strpos($chosen_method, 'flexible_shipping') !== false) {
-            // Extract any numeric IDs from the rate ID
-            if (preg_match_all('/\d+/', $chosen_method, $matches)) {
-                if (in_array((string)$target_method_id, $matches[0], true)) {
-                    $is_target_method = true;
-                    $logger->info("✓ Matched via numeric ID in rate string", $log_context);
-                }
-            }
-        }
-
-        if (!$is_target_method) {
-            $logger->info("Fees not applied - chosen method '$chosen_method' is not method $target_method_id", $log_context);
+        if ($match === null) {
+            self::trace("Fees not applied - chosen method '$chosen_method' is not one of methods $target_list");
             return;
         }
 
-        $logger->info("✓ Flexible Shipping method $target_method_id is selected - applying fees", $log_context);
+        self::trace("✓ Matched via $match - applying fees");
 
         $subtotal = (float) $cart->get_subtotal();
         $shipping_total = (float) $cart->get_shipping_total();
         $base_amount = $subtotal + $shipping_total;
 
-        $logger->info("Calculating fees: subtotal=$subtotal, shipping=$shipping_total, base=$base_amount", $log_context);
+        self::trace("Calculating fees: subtotal=$subtotal, shipping=$shipping_total, base=$base_amount");
 
         // Add percentage fee
         if ($base_amount > 0 && $percentage_rate > 0) {
             $percentage_fee = $base_amount * $percentage_rate;
-            $cart->add_fee($percentage_name, $percentage_fee, false);
-            $logger->info("✓ Percentage fee added: $percentage_fee ($percentage_name)", $log_context);
+            self::add_fee_with_id($cart, 'carmo-woo-fees-percentage', (string) $percentage_name, $percentage_fee);
+        } else {
+            self::trace("Percentage fee skipped: base=$base_amount, rate=$percentage_rate", 'warning');
         }
 
         // Add standard fee
         if ($standard_amount > 0) {
-            $cart->add_fee($standard_name, $standard_amount, false);
-            $logger->info("✓ Standard fee added: $standard_amount ($standard_name)", $log_context);
+            self::add_fee_with_id($cart, 'carmo-woo-fees-standard', (string) $standard_name, $standard_amount);
+        } else {
+            self::trace("Standard fee skipped: amount=$standard_amount", 'warning');
         }
+    }
+
+    /**
+     * Add a fee with a fixed ID.
+     *
+     * WC_Cart::add_fee() derives the fee ID from its name, so two fees with the same
+     * (or empty) name, or a fee from another plugin with the same name, silently
+     * collide and only one is kept. A fixed ID avoids that.
+     */
+    private static function add_fee_with_id(\WC_Cart $cart, string $id, string $name, float $amount): void {
+        $result = $cart->fees_api()->add_fee([
+            'id'      => $id,
+            'name'    => $name,
+            'amount'  => $amount,
+            'taxable' => false,
+        ]);
+
+        if (is_wp_error($result)) {
+            self::trace("Fee '$name' ($id) not added: " . $result->get_error_message(), 'error');
+            return;
+        }
+
+        self::trace("✓ Fee added: $amount ($name, id: $id)");
     }
 }
 

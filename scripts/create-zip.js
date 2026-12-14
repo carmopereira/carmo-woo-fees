@@ -34,6 +34,7 @@ if (fs.existsSync(zipPath)) {
 const includeItems = [
     'carmo-woo-fees.php',
     'build',
+    'languages',
 ];
 
 // Create zip command
